@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ParcelFlow — Shipment Tracking</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script type="module">
+    import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js/+esm';
+    window.createSupabaseClient = createClient;
+  </script>
+  <style>
+    body {
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .step-line {
+      position: absolute;
+      top: 16px;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: #e2e8f0;
+      z-index: 0;
+    }
+    .step-line-fill {
+      height: 100%;
+      background: #0d9488;
+      transition: width 0.35s ease;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="bg-slate-900 text-white shadow-sm sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-lg bg-teal-600 flex items-center justify-center font-bold text-lg">
+          PF
+        </div>
+        <div>
+          <div class="font-semibold leading-tight text-base">ParcelFlow</div>
+          <div class="text-xs text-slate-400">Shipment Tracking</div>
+        </div>
+      </div>
+
+      <nav class="flex items-center gap-2 sm:gap-3">
+        <button id="navTrackBtn" class="px-3 py-1.5 rounded-md text-sm font-medium bg-slate-800 text-white transition">
+          Track Shipment
+        </button>
+        <button id="navManageBtn" class="px-3 py-1.5 rounded-md text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition">
+          Manage Shipments
+        </button>
+        <button id="modeBadgeBtn" class="ml-1 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-500/20 text-amber-300 border border-amber-500/30 hover:bg-amber-500/30 transition">
+          Local Demo
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 py-8">
+
+    <!-- TRACK VIEW -->
+    <section id="trackView">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 sm:p-10 mb-6">
+        <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 mb-2">Track your shipment</h1>
+        <p class="text-slate-600 text-sm sm:text-base mb-6">
+          Enter a ParcelFlow tracking number or switch to Live Carrier API to look up real courier packages.
+        </p>
+
+        <!-- Lookup Mode Toggle -->
+        <div class="inline-flex rounded-lg bg-slate-100 p-1 mb-4 text-xs sm:text-sm font-medium">
+          <button data-lookup="auto" class="lookup-toggle px-3 py-1.5 rounded-md bg-white shadow-sm text-slate-900">
+            Auto
+          </button>
+          <button data-lookup="custom" class="lookup-toggle px-3 py-1.5 rounded-md text-slate-600 hover:text-slate-900">
+            Custom Shipments
+          </button>
+          <button data-lookup="live" class="lookup-toggle px-3 py-1.5 rounded-md text-slate-600 hover:text-slate-900">
+            Live Carrier API
+          </button>
+        </div>
+
+        <form id="trackForm" class="flex flex-col sm:flex-row gap-3">
+          <input
+            id="trackInput"
+            type="text"
+            placeholder="e.g. PF-2026-8841 or DHL/FedEx number"
+            class="flex-1 px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-600 focus:border-teal-600 text-base uppercase"
+            required
+          />
+          <button
+            type="submit"
+            id="trackSubmitBtn"
+            class="px-6 py-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold transition whitespace-nowrap"
+          >
+            Track Package
+          </button>
+        </form>
+
+        <div class="mt-4 flex flex-wrap items-center gap-2 text-xs">
+          <span class="text-slate-500">Try sample:</span>
+          <button class="sample-pill px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium" data-code="PF-2026-8841">PF-2026-8841</button>
+          <button class="sample-pill px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium" data-code="PF-2026-3910">PF-2026-3910</button>
+          <button class="sample-pill px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium" data-code="PF-2026-5107">PF-2026-5107</button>
+        </div>
+      </div>
+
+      <!-- Not Found -->
+      <div id="notFoundBox" class="hidden bg-white rounded-2xl border border-rose-200 p-6 text-center">
+        <div class="text-rose-600 font-semibold text-lg mb-1">Shipment not found</div>
+        <p id="notFoundMsg" class="text-slate-600 text-sm">Double-check the tracking number and try again.</p>
+      </div>
+
+      <!-- Tracking Result -->
+      <div id="resultCard" class="hidden bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="p-6 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div class="flex items-center gap-2 mb-1">
+              <span class="text-xs font-semibold uppercase tracking-wide text-slate-500">Tracking Number</span>
+              <span id="carrierBadge" class="hidden px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200"></span>
+            </div>
+            <div id="resTrackingNumber" class="text-2xl font-bold text-slate-900"></div>
+          </div>
+          <div class="flex items-center gap-3">
+            <span id="resStatusBadge" class="px-3.5 py-1.5 rounded-full text-sm font-semibold"></span>
+          </div>
+        </div>
+
+        <!-- Stepper -->
+        <div class="p-6 border-b border-slate-200">
+          <div class="relative flex items-start justify-between">
+            <div class="step-line">
+              <div id="stepperFill" class="step-line-fill" style="width: 0%;"></div>
+            </div>
+            <div id="stepperSteps" class="relative z-10 w-full flex justify-between"></div>
+          </div>
+        </div>
+
+        <!-- Summary Details -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 p-6 bg-slate-50 border-b border-slate-200 text-sm">
+          <div>
+            <div class="text-slate-500 text-xs uppercase font-semibold mb-1">Origin</div>
+            <div id="resSender" class="font-medium text-slate-900">—</div>
+          </div>
+          <div>
+            <div class="text-slate-500 text-xs uppercase font-semibold mb-1">Destination</div>
+            <div id="resRecipient" class="font-medium text-slate-900">—</div>
+          </div>
+          <div>
+            <div class="text-slate-500 text-xs uppercase font-semibold mb-1">Estimated Delivery</div>
+            <div id="resEta" class="font-medium text-slate-900">—</div>
+          </div>
+        </div>
+
+        <!-- Timeline -->
+        <div class="p-6">
+          <h2 class="text-base font-semibold text-slate-900 mb-4">Tracking History</h2>
+          <div id="resTimeline" class="space-y-4"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MANAGE VIEW -->
+    <section id="manageView" class="hidden space-y-6">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-xl font-bold text-slate-900">Create New Shipment</h2>
+            <p class="text-sm text-slate-600">Add a custom tracking number and manage updates.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="authStatusBtn" class="hidden px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700"></button>
+            <button id="resetDemoBtn" class="px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-300 hover:bg-slate-50 text-slate-700">
+              Reset Demo Data
+            </button>
+          </div>
+        </div>
+
+        <form id="createForm" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="flex gap-2">
+            <input id="newTracking" type="text" placeholder="Tracking #" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm uppercase" required />
+            <button type="button" id="genCodeBtn" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-medium whitespace-nowrap">
+              Auto
+            </button>
+          </div>
+          <input id="newSender" type="text" placeholder="Origin (e.g. Lagos Hub)" class="px-3 py-2 rounded-lg border border-slate-300 text-sm" required />
+          <input id="newRecipient" type="text" placeholder="Destination (e.g. Abuja)" class="px-3 py-2 rounded-lg border border-slate-300 text-sm" required />
+          <input id="newEta" type="date" class="px-3 py-2 rounded-lg border border-slate-300 text-sm" required />
+          <div class="sm:col-span-2 lg:col-span-4 flex justify-end">
+            <button type="submit" class="px-5 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold">
+              Add Shipment
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="p-6 border-b border-slate-200">
+          <h2 class="text-lg font-bold text-slate-900">All Shipments</h2>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 text-slate-600 uppercase text-xs">
+              <tr>
+                <th class="px-6 py-3">Tracking #</th>
+                <th class="px-6 py-3">Origin</th>
+                <th class="px-6 py-3">Destination</th>
+                <th class="px-6 py-3">Status</th>
+                <th class="px-6 py-3">ETA</th>
+                <th class="px-6 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="shipmentsTableBody" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Update Modal -->
+  <div id="updateModal" class="hidden fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6">
+      <h3 class="text-lg font-bold mb-1">Add Tracking Update</h3>
+      <p id="updateModalCode" class="text-sm text-slate-500 mb-4"></p>
+      <form id="updateForm" class="space-y-3">
+        <select id="updateStatus" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm">
+          <option>Label Created</option>
+          <option>Picked Up</option>
+          <option>In Transit</option>
+          <option>Out for Delivery</option>
+          <option>Delivered</option>
+        </select>
+        <input id="updateLocation" type="text" placeholder="Location (e.g. Benin City Hub)" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" required />
+        <input id="updateDesc" type="text" placeholder="Event description" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" required />
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="closeUpdateModal" class="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold">Save Update</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Settings Modal (Supabase) -->
+  <div id="settingsModal" class="hidden fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6">
+      <h3 class="text-lg font-bold mb-1">Data Source Settings</h3>
+      <p class="text-xs text-slate-600 mb-4">Switch between Local Demo and Live Supabase Mode. Never paste a service_role key here.</p>
+      <form id="settingsForm" class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Mode</label>
+          <select id="cfgMode" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm">
+            <option value="local">Local Demo (browser localStorage)</option>
+            <option value="supabase">Live Supabase (+ Edge Function)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Supabase Project URL</label>
+          <input id="cfgUrl" type="url" placeholder="https://your-project.supabase.co" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Publishable / Anon Key</label>
+          <input id="cfgKey" type="text" placeholder="eyJ..." class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="closeSettingsModal" class="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium">Close</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold">Save Settings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Admin Login Modal -->
+  <div id="loginModal" class="hidden fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6">
+      <h3 class="text-lg font-bold mb-1">Admin Sign In</h3>
+      <p class="text-xs text-slate-600 mb-4">Sign in with your Supabase Auth user to manage shipments.</p>
+      <form id="loginForm" class="space-y-3">
+        <input id="loginEmail" type="email" placeholder="admin@example.com" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" required />
+        <input id="loginPassword" type="password" placeholder="Password" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" required />
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="closeLoginModal" class="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold">Sign In</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed bottom-5 right-5 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm shadow-lg z-50"></div>
+
+  <script>
+    const STATUSES = ["Label Created", "Picked Up", "In Transit", "Out for Delivery", "Delivered"];
+    const STORAGE_KEY = "parcelflow_shipments_v2";
+    const CONFIG_KEY = "parcelflow_config_v2";
+
+    const DEFAULT_DATA = [
+      {
+        id: "demo-1",
+        tracking_number: "PF-2026-8841",
+        sender: "Lagos Ikeja Hub",
+        recipient: "Abuja Distribution Center",
+        status: "In Transit",
+        estimated_delivery: "2026-12-23",
+        events: [
+          { timestamp: "2026-12-20 06:45", location: "Benin City Sorting Hub", description: "Departed regional sorting facility" },
+          { timestamp: "2026-12-19 18:10", location: "Lagos Ikeja Hub", description: "Package picked up and scanned" },
+          { timestamp: "2026-12-19 11:00", location: "Lagos", description: "Shipping label created" }
+        ]
+      },
+      {
+        id: "demo-2",
+        tracking_number: "PF-2026-3910",
+        sender: "Port Harcourt Depot",
+        recipient: "Enugu Main Office",
+        status: "Out for Delivery",
+        estimated_delivery: "2026-12-20",
+        events: [
+          { timestamp: "2026-12-20 07:30", location: "Enugu", description: "With courier for final delivery" },
+          { timestamp: "2026-12-19 15:20", location: "Port Harcourt Depot", description: "In transit to Enugu" }
+        ]
+      },
+      {
+        id: "demo-3",
+        tracking_number: "PF-2026-5107",
+        sender: "Kano Logistics Park",
+        recipient: "Ibadan South Hub",
+        status: "Delivered",
+        estimated_delivery: "2026-12-18",
+        events: [
+          { timestamp: "2026-12-18 14:12", location: "Ibadan", description: "Delivered — signed by front desk" },
+          { timestamp: "2026-12-17 09:05", location: "Kano Logistics Park", description: "Picked up by carrier" }
+        ]
+      }
+    ];
+
+    let config = JSON.parse(localStorage.getItem(CONFIG_KEY) || '{"mode":"local","url":"","key":""}');
+    let supabaseClient = null;
+    let lookupMode = "auto";
+    let editingShipmentId = null;
+
+    const $ = (id) => document.getElementById(id);
+
+    function toast(msg) {
+      const el = $("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      setTimeout(() => el.classList.add("hidden"), 2800);
+    }
+
+    function getLocalData() {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(DEFAULT_DATA));
+        return structuredClone(DEFAULT_DATA);
+      }
+      return JSON.parse(raw);
+    }
+
+    function saveLocalData(list) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    }
+
+    function initSupabase() {
+      if (config.mode === "supabase" && config.url && config.key && window.createSupabaseClient) {
+        supabaseClient = window.createSupabaseClient(config.url, config.key);
+        $("modeBadgeBtn").textContent = "Live Supabase";
+        $("modeBadgeBtn").className = "ml-1 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/30 transition";
+      } else {
+        supabaseClient = null;
+        $("modeBadgeBtn").textContent = "Local Demo";
+        $("modeBadgeBtn").className = "ml-1 px-2
+        
